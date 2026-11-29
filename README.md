@@ -1,5 +1,7 @@
 # GKE SRE ML Platform
 
+[![CI](https://github.com/Srini023/gke-sre-ml-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Srini023/gke-sre-ml-platform/actions/workflows/ci.yml)
+
 A production-style reliability platform for an ML inference API on Google Kubernetes Engine. Everything is code: Terraform for infrastructure, Helm and ArgoCD for delivery, and Prometheus rules for SLOs and alerts. Each part is tested with deliberate failure drills.
 
 Built in timed lab sessions on spot nodes. Every session ends with `terraform destroy`, so each session costs under €1 (about ₹70) in GCP credits.
