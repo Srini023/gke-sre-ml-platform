@@ -129,7 +129,7 @@ python3 ../../tools/gke-guard/gke_guard.py
 
 ## Next
 
-2. Runbooks for the four SLO alerts
-3. LLM serving with vLLM on a GPU node pool: tokens per second, time to first token, autoscaling
-4. Canary releases with automated rollback on SLO burn
-5. EU notes: GDPR and data residency for ML serving
+1. Runbooks for the four SLO alerts
+2. LLM serving with vLLM on a GPU node pool: tokens per second, time to first token, autoscaling
+3. Canary releases with automated rollback on SLO burn
+4. EU notes: GDPR and data residency for ML serving
