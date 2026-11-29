@@ -1,55 +1,132 @@
 # GKE SRE ML Platform
 
-Reliable ML and LLM serving on Google Kubernetes Engine: Terraform, GitOps (ArgoCD),
-observability, SLOs, autoscaling and canary releases.
+A production-style reliability platform for an ML inference API on Google Kubernetes Engine. Everything is code: Terraform for infrastructure, Helm and ArgoCD for delivery, and Prometheus rules for SLOs and alerts. Each part is tested with deliberate failure drills.
 
-Work in progress. Built day by day as part of a structured SRE upskilling plan.
+Built in timed lab sessions on spot nodes. Every session ends with `terraform destroy`, so the whole lab has cost about ₹70 per session in GCP credits.
 
-## What works today
+![Grafana RED dashboard during two fault-injection drills](docs/images/day13-grafana-incident.png)
 
-- GKE Standard cluster (zonal, Spot nodes, Dataplane V2) created and destroyed with Terraform, state in a versioned GCS bucket
-- FastAPI iris classifier with health and readiness endpoints, tests, and a non-root container image in Artifact Registry
-- Deployed to GKE with plain manifests and with a Helm chart (upgrade, atomic rollback, uninstall)
-- ConfigMap, Secret, Ingress and NetworkPolicy labs, with notes on what failed and why
-- `gke-guard`: a Python cost guard that warns when a cluster is left running
+*Two drills, one dashboard: a 400 ms latency fault (09:35–09:47) recovered with `helm rollback`, then a 20% HTTP 503 fault (09:51–10:00) recovered by rolling forward. Burn-rate alerts paged in about 3 and 9 minutes.*
 
-Every lab session ends with `terraform destroy`, so nothing keeps billing.
+## Results
 
-## Layout
+| Area | What was demonstrated | Evidence |
+|---|---|---|
+| Infrastructure as code | GKE Standard (zonal, spot, Dataplane V2) from Terraform; remote state in a versioned GCS bucket; reviewed saved plans; 9 resources built in about 14 min and destroyed in about 10 | [`infra/gcp`](infra/gcp), [Day 9](docs/day9-notes.md) |
+| Security | Least-privilege node service account (4 roles), Workload Identity, NetworkPolicy default-deny plus an allow-list, non-root container (UID 10001) | [`k8s/day9`](k8s/day9), [Day 9](docs/day9-notes.md) |
+| Delivery | Helm chart with `--atomic` upgrades and rollback; ArgoCD auto-sync with prune and self-heal; `git revert` as rollback; images tagged with the git SHA | [`k8s/helm/iris-api`](k8s/helm/iris-api), [`k8s/argocd`](k8s/argocd), [Day 8](docs/day8-notes.md) |
+| Observability | RED metrics from the app; ServiceMonitor shipped in the chart; Grafana dashboard as code; in-cluster k6 load tests (about 47 req/s) | [`observability`](observability), [`loadtest`](loadtest), [Day 12](docs/day12-notes.md) |
+| SLOs and alerting | 99.5% availability and 95% under 250 ms; 8 recording rules and 4 multi-window burn-rate alerts (page and ticket) as a PrometheusRule in the chart | [`prometheusrule.yaml`](k8s/helm/iris-api/templates/prometheusrule.yaml), [Day 13](docs/day13-notes.md) |
+| Incident drills | Env-driven fault injection; latency page in about 3 min; error page in about 9 min; page cleared within minutes of the fix | [Day 13](docs/day13-notes.md) |
+| Cost control | Spot nodes, destroy after every session, and `gke-guard`, a Python check that warns about clusters left running | [`tools/gke-guard`](tools/gke-guard) |
 
-| Folder | Purpose |
-|---|---|
-| `infra/gcp` | Terraform for GKE, IAM, networking and remote state |
-| `k8s` | Kubernetes manifests and Helm charts |
-| `observability` | Prometheus, Grafana, Loki, OpenTelemetry and SLO configs |
-| `pipelines` | CI/CD and ML pipelines |
-| `app` | Sample model server (FastAPI, iris) |
-| `llm-serving` | vLLM on GKE: metrics, load tests, autoscaling |
-| `runbooks` | Incident runbooks and postmortems |
-| `tools` | Small Python SRE tools, for example `gke-guard`, a cost guard for clusters left running |
-| `docs` | Charter, notes and architecture |
+## Architecture
 
-## Roadmap
+```mermaid
+flowchart LR
+  dev[Developer] -->|git push| repo[GitHub repo]
+  dev -->|docker push, tag = git SHA| ar[Artifact Registry]
+  tf[Terraform, state in GCS] -->|creates| gke
 
-1. Kubernetes fundamentals on GKE
-2. GKE with Terraform and ArgoCD
-3. Observability and SLOs
-4. LLM serving with vLLM
-5. CI/CD and supply-chain security
-6. Autoscaling and canary rollback
-7. Chaos testing and postmortems
-8. EU compliance notes (GDPR, data residency)
+  subgraph gcp [GCP project, europe-west3]
+    ar
+    subgraph gke [GKE Standard: spot nodes, Dataplane V2, Workload Identity]
+      argo[ArgoCD] -->|sync Helm chart| iris[iris-api pods: FastAPI and /metrics]
+      k6[k6 load test] --> svc[Service iris] --> iris
+      prom[Prometheus: ServiceMonitor and SLO rules] -->|scrape every 15s| iris
+      prom --> am[Alertmanager: page or ticket]
+      prom --> graf[Grafana: RED dashboard]
+    end
+  end
 
-Planned next: drift monitoring and FinOps.
+  repo -->|watched by| argo
+  ar -->|image pull| iris
+```
+
+## SLOs
+
+| SLO | Objective | Error budget | Page when (1h and 5m) | Ticket when (6h and 30m) |
+|---|---|---|---|---|
+| Availability of `/predict` (non-5xx) | 99.5% | 0.5% | more than 7.2% errors (14.4× burn) | more than 3% errors (6× burn) |
+| Latency of `/predict` under 250 ms | 95% | 5% | more than 72% slow | more than 30% slow |
+
+Rules are generated by the Helm chart from `values.yaml`, so the SLO is versioned and deployed with the service it measures. 422 responses (bad input) don't spend the availability budget.
+
+## Repository layout
+
+| Path | Contents | Status |
+|---|---|---|
+| [`app`](app) | FastAPI iris classifier: health and readiness probes, Prometheus metrics, fault-injection switches, pytest tests, non-root Dockerfile | Live |
+| [`infra/gcp`](infra/gcp) | Terraform: VPC, subnet, GKE cluster, node pool, node service account and IAM | Live |
+| [`k8s/helm/iris-api`](k8s/helm/iris-api) | Helm chart: Deployment, Service, ServiceMonitor, PrometheusRule | Live |
+| [`k8s/argocd`](k8s/argocd) | ArgoCD Application (automated sync, prune, self-heal) | Live |
+| [`k8s/day3`](k8s/day3)–[`k8s/day9`](k8s/day9) | Earlier labs: probes, ConfigMaps, Secrets, Ingress, NetworkPolicy, Workload Identity | Live |
+| [`observability`](observability) | kube-prometheus-stack values for GKE; Grafana dashboard as a ConfigMap | Live |
+| [`loadtest`](loadtest) | k6 script, run inside the cluster | Live |
+| [`tools`](tools) | `gke-guard` (cost guard) and `log-parser`, both with tests | Live |
+| [`docs`](docs) | Daily notes, AWS IAM lab, screenshots | Live |
+| `llm-serving` | vLLM on GKE GPU nodes: metrics, load tests, autoscaling | Planned |
+| `pipelines` | CI: tests, `helm lint`, `terraform validate`, image scan | Planned |
+| `runbooks` | Runbooks for the SLO alerts, and postmortems from the drills | Planned |
+
+## Run it
+
+Needs a GCP project, `gcloud`, `terraform`, `kubectl`, `helm` and `docker`. It assumes a GCS bucket for Terraform state and an Artifact Registry repo named `iris` already exist.
+
+```bash
+# 1. Cluster (about 14 min)
+cd infra/gcp
+terraform init
+terraform plan -var node_count=2 -out=lab.tfplan && terraform apply lab.tfplan
+gcloud container clusters get-credentials sre-ml-gke --zone europe-west3-a --project <project-id>
+cd ../..
+
+# 2. Image, tagged with the commit
+TAG=$(git rev-parse --short HEAD)
+docker build -t europe-west3-docker.pkg.dev/<project-id>/iris/iris-api:$TAG app/
+docker push europe-west3-docker.pkg.dev/<project-id>/iris/iris-api:$TAG
+
+# 3. Monitoring stack, dashboard, app with SLO rules
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm upgrade --install kps prometheus-community/kube-prometheus-stack --version 93.4.1 \
+  -n monitoring --create-namespace -f observability/kube-prometheus-stack/values.yaml --wait
+kubectl apply -f observability/dashboards/iris-red.yaml
+helm upgrade --install iris k8s/helm/iris-api -n iris --create-namespace --atomic \
+  --set image.tag=$TAG
+
+# 4. Load and a drill
+kubectl -n iris run k6 --rm -i --restart=Never --image=grafana/k6:latest \
+  -- run --vus 10 --duration 20m - < loadtest/iris.js
+helm upgrade iris k8s/helm/iris-api -n iris --reuse-values --set env.FAULT_ERROR_RATE=0.2 --atomic
+helm rollback iris 1 -n iris
+
+# 5. Tear down and confirm nothing is left
+cd infra/gcp
+terraform plan -destroy -var node_count=2 -out=destroy.tfplan && terraform apply destroy.tfplan
+python3 ../../tools/gke-guard/gke_guard.py
+```
 
 ## Daily log
 
 | Day | Topic | Notes |
 |---|---|---|
-| 1 | Repo, tools, GCP project, budget | `docs/day1-setup-log.md`, `docs/day1-readme.md` |
-| 2 | Terraform remote state, first GKE cluster | `docs/day2-notes.md`, `infra/gcp/` |
-| 3 | Pods, deployments, probes, rollouts | `docs/day3-notes.md`, `k8s/day3/` |
-| 4 | ConfigMaps, Secrets, Ingress, NetworkPolicy | `docs/day4-notes.md`, `k8s/day4/` |
-| 5 | Iris FastAPI container, Artifact Registry, GKE deploy | `docs/day5-notes.md`, `app/`, `k8s/day5/` |
-| 6 | Helm chart, upgrade, atomic rollback, uninstall; gke-guard tool | `docs/day6-notes.md`, `k8s/helm/iris-api/`, `tools/gke-guard/` |
-| 7 | Week 1 wrap-up: README refresh, log parser, pytest tests | `docs/day7-notes.md`, `tools/log-parser/`, `tools/gke-guard/` |
+| 1 | Repo, tools, GCP project, budget alerts | [setup log](docs/day1-setup-log.md) |
+| 2 | Terraform remote state, first GKE cluster | [notes](docs/day2-notes.md) |
+| 3 | Pods, Deployments, probes, rollouts | [notes](docs/day3-notes.md) |
+| 4 | ConfigMaps, Secrets, Ingress, NetworkPolicy | [notes](docs/day4-notes.md) |
+| 5 | Iris FastAPI container, Artifact Registry, first GKE deploy | [notes](docs/day5-notes.md) |
+| 6 | Helm chart, atomic rollback; `gke-guard` | [notes](docs/day6-notes.md) |
+| 7 | Week 1 wrap-up, log parser, pytest | [notes](docs/day7-notes.md) |
+| 8 | GKE plus Helm deploy and rollback drills | [notes](docs/day8-notes.md) |
+| 9 | Terraform GKE rebuilt, NetworkPolicy, Workload Identity, ArgoCD GitOps | [notes](docs/day9-notes.md) |
+| 10–11 | AWS IAM refresh: roles, trust policies, SCP explicit deny, policy simulator, IRSA compared with Workload Identity | [notes](docs/aws/iam-lab.md) |
+| 12 | Prometheus RED metrics, kube-prometheus-stack, ServiceMonitor, Grafana as code, k6 | [notes](docs/day12-notes.md) |
+| 13 | SLOs, burn-rate alerts, latency and error fault-injection drills | [notes](docs/day13-notes.md) |
+
+## Next
+
+1. CI on GitHub Actions: pytest, `helm lint`, `terraform fmt` and `validate`
+2. Runbooks for the four SLO alerts
+3. LLM serving with vLLM on a GPU node pool: tokens per second, time to first token, autoscaling
+4. Canary releases with automated rollback on SLO burn
+5. EU notes: GDPR and data residency for ML serving
