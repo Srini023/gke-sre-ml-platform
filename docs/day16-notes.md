@@ -102,3 +102,39 @@ What happened:
 **Why test that the chart renders 8 rules and 4 alerts?** The SLO alerts are only useful if they exist. A template change that silently drops them would leave the service unmonitored, and CI now catches that.
 
 **How did you prove the gate works?** A deliberately failing test on a branch, opened as a pull request. The Python job went red with the exact assertion; the PR was closed unmerged. The same idea as the Day 13 fault-injection drills: a check you have never seen fail is not proven.
+
+## Kubernetes troubleshooting drill (local kind cluster)
+
+Six intentionally broken workloads ([`k8s/drills/broken.yaml`](../k8s/drills/broken.yaml)) were deployed to a free local [kind](https://kind.sigs.k8s.io/) cluster, diagnosed from evidence, and fixed.
+
+**Setting up the cluster was a troubleshooting exercise too.** `kind create cluster` failed with `connection refused` to the API server; the first line warned "cgroup v1 is deprecated". `stat -fc %T /sys/fs/cgroup` returned `tmpfs` (cgroup v1). Recent kubelets refuse to run on cgroup v1, so the static control-plane pods never started. Fix: `%USERPROFILE%\.wslconfig` with `[wsl2]` / `kernelCommandLine = cgroup_no_v1=all`, then `wsl --shutdown`. The check then returned `cgroup2fs`, and the cluster (Kubernetes v1.37) was Ready in 13 s.
+
+| App | Status seen | Evidence | Fix |
+|---|---|---|---|
+| shop-web | ImagePullBackOff | `failed to resolve reference "docker.io/library/nginx:1.99-doesnotexist": not found` | Real image tag |
+| orders | Error / Running between crashes, 6 restarts | Last State `Error`, exit code 1; log `FATAL: DB_HOST is not set` | Supplied `DB_HOST`; app validates config at start |
+| reports | OOMKilled loop, 6 restarts | `Reason: OOMKilled`, exit code 137, `Limits: memory: 64Mi` | Stream instead of buffering 300 MB (better than raising the limit) |
+| analytics | Pending, no node | `0/1 nodes are available: 1 Insufficient cpu. Preemption is not helpful` | CPU request 50 to `100m` |
+| payments | Running, 0/1 Ready | `Readiness probe failed: HTTP probe failed with statuscode: 404` on `/healthz` (x24) | Probe path `/` |
+| catalog | Running 1/1, yet unreachable | `endpoints/catalog <none>`; client `Connection refused`; selector `app: catalogue` vs label `app: catalog` | Selector fixed; EndpointSlice listed 2 IPs; client got "Welcome to nginx!" |
+
+Triage order used: `get pods` → `describe` (Events, Last State) → `logs` → `get events` → `get svc,endpointslices`.
+
+**Lessons**
+
+- **Running is not working.** Container running → pod Ready → Service has endpoints → client connects. Check every layer.
+- **Read RESTARTS and Last State, not just STATUS.** Crashing pods were caught showing `1/1 Running` between crashes.
+- **`logs --previous` can fail after many restarts**: old containers are cleaned up. Read the current container during a Running window.
+- **v1 Endpoints is deprecated**: use `kubectl get endpointslices`.
+- **Patching a pod template triggers a rollout**, so pod names change.
+- **`kubectl set` / `patch` are for drills and emergencies.** In production, make the change in Git/Helm so Argo CD does not revert it.
+
+```bash
+kind create cluster --name drill --wait 120s
+kubectl apply -f k8s/drills/broken.yaml
+kubectl get pods -n drill -o wide
+kubectl describe pod -n drill -l app=<name> | tail -25
+kubectl logs -n drill -l app=<name>
+kubectl get svc,endpointslices -n drill
+kind delete cluster --name drill
+```
