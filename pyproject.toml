@@ -1,0 +1,14 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Folders that hold our own modules, so imports like "import main" sort as first-party
+src = ["app", "tools/gke-guard", "tools/log-parser", "tools/slo-report"]
+extend-exclude = ["app/.venv"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes (real bugs), I import order, UP modern Python syntax
+select = ["E", "F", "W", "I", "UP"]
+ignore = [
+  "E501",   # long lines: readability is judged in review, not by a hard limit
+  "UP031",  # %-formatting in the older tools is fine
+]

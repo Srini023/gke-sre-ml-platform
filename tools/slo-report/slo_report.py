@@ -17,8 +17,8 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from typing import Callable, Optional
 
 DEFAULT_URL = "http://localhost:9090"
 ROUTE = "/predict"
@@ -41,7 +41,7 @@ SLOS = {
 }
 TOTAL = 'sum(increase(http_requests_total{{route="{route}"}}[{w}]))'
 
-Fetch = Callable[[str], Optional[float]]
+Fetch = Callable[[str], float | None]
 
 
 class PrometheusError(RuntimeError):
@@ -51,7 +51,7 @@ class PrometheusError(RuntimeError):
 def make_fetch(base_url: str, timeout: float = 10.0) -> Fetch:
     """Return a function that runs an instant PromQL query and gives back one number, or None."""
 
-    def fetch(promql: str) -> Optional[float]:
+    def fetch(promql: str) -> float | None:
         url = f"{base_url.rstrip('/')}/api/v1/query?" + urllib.parse.urlencode({"query": promql})
         try:
             with urllib.request.urlopen(url, timeout=timeout) as resp:
@@ -75,15 +75,15 @@ class SloResult:
     window: str
     total: float
     bad: float
-    sli: Optional[float]           # good / total
+    sli: float | None           # good / total
     budget_allowed: float          # bad events the objective allows in this window
-    budget_remaining_pct: Optional[float]
-    burn_rate_1h: Optional[float]
+    budget_remaining_pct: float | None
+    burn_rate_1h: float | None
     status: str
 
 
-def evaluate(name: str, objective: float, total: Optional[float], bad: Optional[float],
-             ratio_1h: Optional[float], window: str) -> SloResult:
+def evaluate(name: str, objective: float, total: float | None, bad: float | None,
+             ratio_1h: float | None, window: str) -> SloResult:
     """Turn raw counts into SLI, remaining budget and burn rate. Pure function: easy to test."""
     total = total or 0.0
     bad = max(bad or 0.0, 0.0)
@@ -114,7 +114,7 @@ def build_report(fetch: Fetch, window: str, route: str = ROUTE) -> list[SloResul
     return results
 
 
-def _fmt(value: Optional[float], spec: str) -> str:
+def _fmt(value: float | None, spec: str) -> str:
     return "-" if value is None else format(value, spec)
 
 
@@ -130,7 +130,7 @@ def render_table(results: list[SloResult]) -> str:
     return "\n".join(lines)
 
 
-def main(argv: Optional[list[str]] = None, fetch: Optional[Fetch] = None) -> int:
+def main(argv: list[str] | None = None, fetch: Fetch | None = None) -> int:
     parser = argparse.ArgumentParser(description="Error-budget report for the iris API SLOs.")
     parser.add_argument("--url", default=DEFAULT_URL, help=f"Prometheus base URL (default {DEFAULT_URL})")
     parser.add_argument("--window", default="30d",

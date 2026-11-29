@@ -26,6 +26,7 @@ def test_rejects_negative_value():
 
 def test_metrics_endpoint_counts_predictions():
     from fastapi.testclient import TestClient
+
     from main import app
 
     with TestClient(app) as client:
