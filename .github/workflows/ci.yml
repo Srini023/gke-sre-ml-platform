@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:        # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: read            # least privilege: CI only reads the repo
+
+concurrency:                # a newer push cancels the older run on the same branch
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python - ruff + pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r app/requirements-dev.txt ruff
+      - name: Lint
+        run: ruff check app tools
+      - name: Train model (model.joblib is not in git)
+        working-directory: app
+        run: python train.py
+      - name: App tests
+        working-directory: app
+        run: python -m pytest -q
+      - name: Tool tests
+        run: |
+          for d in tools/gke-guard tools/log-parser tools/slo-report; do
+            echo "== $d"
+            (cd "$d" && python -m pytest -q)
+          done
+
+  helm:
+    name: Helm - lint + render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint chart
+        run: helm lint k8s/helm/iris-api
+      - name: Render with Prometheus Operator CRDs and check SLO rules
+        run: |
+          helm template iris k8s/helm/iris-api --api-versions monitoring.coreos.com/v1 > rendered.yaml
+          grep -q "kind: ServiceMonitor" rendered.yaml
+          grep -q "kind: PrometheusRule" rendered.yaml
+          records=$(grep -c -- "- record:" rendered.yaml)
+          alerts=$(grep -c -- "- alert:" rendered.yaml)
+          echo "recording rules=$records alerts=$alerts"
+          test "$records" -eq 8 && test "$alerts" -eq 4
+
+  terraform:
+    name: Terraform - fmt + validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/gcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Format check
+        run: terraform fmt -check -recursive
+      - name: Init without backend (no GCP credentials needed)
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        run: terraform validate
+
+  image:
+    name: Image - build + Trivy scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t iris-api:ci app/
+      - name: Scan for CRITICAL vulnerabilities that have a fix
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            iris-api:ci
