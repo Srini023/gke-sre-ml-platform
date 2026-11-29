@@ -18,6 +18,8 @@ Day 12 made the iris API measurable. It now exposes RED metrics (rate, errors, d
 
 ![Grafana RED dashboard](images/day12-grafana-iris-red.png)
 
+*Two k6 runs at about 16:26 and 16:35. The 5xx panel shows "No data" because this screenshot was taken before the `or vector(0)` fix (see Errors and fixes).*
+
 ## Concepts
 
 | Term | Meaning |
