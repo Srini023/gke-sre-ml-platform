@@ -2,7 +2,7 @@
 
 A production-style reliability platform for an ML inference API on Google Kubernetes Engine. Everything is code: Terraform for infrastructure, Helm and ArgoCD for delivery, and Prometheus rules for SLOs and alerts. Each part is tested with deliberate failure drills.
 
-Built in timed lab sessions on spot nodes. Every session ends with `terraform destroy`, so the whole lab has cost about ₹70 per session in GCP credits.
+Built in timed lab sessions on spot nodes. Every session ends with `terraform destroy`, so each session costs under €1 (about ₹70) in GCP credits.
 
 ![Grafana RED dashboard during two fault-injection drills](docs/images/day13-grafana-incident.png)
 
