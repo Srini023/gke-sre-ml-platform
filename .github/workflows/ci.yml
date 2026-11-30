@@ -36,7 +36,7 @@ jobs:
         run: python -m pytest -q
       - name: Tool tests
         run: |
-          for d in tools/gke-guard tools/log-parser tools/slo-report; do
+          for d in tools/*/; do
             echo "== $d"
             (cd "$d" && python -m pytest -q)
           done
