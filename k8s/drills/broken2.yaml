@@ -1,0 +1,210 @@
+# INTENTIONALLY BROKEN - Kubernetes troubleshooting drill 2 (Day 18).
+# Apply ONLY to a local kind cluster:  kubectl apply -f k8s/drills/broken2.yaml
+# Each workload has exactly one fault. Diagnose with get / describe / logs / events, then fix.
+# Clean up:  kubectl delete ns drill2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: drill2
+---
+# 1. inventory: reads a password from a Secret
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory
+  namespace: drill2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: inventory}
+  template:
+    metadata:
+      labels: {app: inventory}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "echo connected with password length ${#DB_PASSWORD}; sleep 3600"]
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: inventory-db
+                  key: password
+---
+# 2. web + Service: the Service has endpoints, but requests fail
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: drill2
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: drill2
+spec:
+  selector: {app: web}
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# 3. uploads: needs a volume
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads-data
+  namespace: drill2
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: uploads
+  namespace: drill2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: uploads}
+  template:
+    metadata:
+      labels: {app: uploads}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "date > /data/started; sleep 3600"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: uploads-data
+---
+# 4. billing: waits for its database before starting
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing
+  namespace: drill2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: billing}
+  template:
+    metadata:
+      labels: {app: billing}
+    spec:
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.36
+          command: ["sh", "-c", "until nslookup billing-db.drill2.svc.cluster.local; do echo waiting for billing-db; sleep 3; done"]
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "echo billing started; sleep 3600"]
+---
+# 5. search: keeps restarting although nginx is fine
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search
+  namespace: drill2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: search}
+  template:
+    metadata:
+      labels: {app: search}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 80
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 2
+---
+# 6. reporter: lists pods through the Kubernetes API
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reporter
+  namespace: drill2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reporter
+  namespace: drill2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: reporter}
+  template:
+    metadata:
+      labels: {app: reporter}
+    spec:
+      serviceAccountName: reporter
+      containers:
+        - name: app
+          image: curlimages/curl:8.10.1
+          command:
+            - sh
+            - -c
+            - |
+              SA=/var/run/secrets/kubernetes.io/serviceaccount
+              while true; do
+                curl -s --cacert $SA/ca.crt -H "Authorization: Bearer $(cat $SA/token)" \
+                  https://kubernetes.default.svc/api/v1/namespaces/drill2/pods \
+                  | grep -E '"(reason|message|kind)"' | head -3
+                sleep 10
+              done
+---
+# 7. gpu-batch: never gets scheduled
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-batch
+  namespace: drill2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: gpu-batch}
+  template:
+    metadata:
+      labels: {app: gpu-batch}
+    spec:
+      nodeSelector:
+        accelerator: nvidia-l4
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "echo batch running; sleep 3600"]

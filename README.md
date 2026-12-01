@@ -127,6 +127,7 @@ python3 ../../tools/gke-guard/gke_guard.py
 | 14 | README refresh, project charter, `slo-report` tool, fault-injection tests | [charter](docs/charter.md) |
 | 16 | CI on GitHub Actions (4 jobs) and a CI gate drill | [notes](docs/day16-notes.md) |
 | 17 | Bash-to-Python tools (`disk-report`, `url-check`) with tests; CI tests every tool | [notes](docs/day17-notes.md) |
+| 18 | GCP billing upgrade and GPU quota; Kubernetes troubleshooting drill 2 (7 failure modes) | [notes](docs/day18-notes.md) |
 
 ## Next
 
