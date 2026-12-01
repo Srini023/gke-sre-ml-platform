@@ -10,7 +10,7 @@ failure modes diagnosed and fixed on a local kind cluster ([`k8s/drills/broken2.
 |---|---|
 | Free-trial credit | Over 99% still unused; it expires about 91 days after sign-up (early January 2027) |
 | Upgrade | Upgraded to a paid billing account on 1 Dec. Credit is used first; the card pays only after it runs out |
-| GPU quota | `GPUS_ALL_REGIONS` = **0** (project-wide cap). Regional `NVIDIA_T4_GPUS` / `NVIDIA_L4_GPUS` = 1 in europe-west4 and europe-west1. Requested 0 → 1 |
+| GPU quota | `GPUS_ALL_REGIONS` = **0** (project-wide cap). Regional `NVIDIA_T4_GPUS` / `NVIDIA_L4_GPUS` = 1 in europe-west4 and europe-west1. Requested 0 → 1; **approved the same day (1 Dec)** |
 | Budget | `COSTCONTROL`: ₹1,000/month, alerts at 50/90/100%, gross cost (credits not subtracted) |
 | Spend cap | Considered and rejected: eligible services are only Cloud Run, Cloud Run Functions, Gemini API and Vertex AI, not Compute Engine or GKE |
 | Main control | Destroy after every lab, verify with the check loop and `gke-guard` |
