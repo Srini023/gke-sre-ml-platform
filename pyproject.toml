@@ -2,7 +2,7 @@
 line-length = 120
 target-version = "py312"
 # Folders that hold our own modules, so imports like "import main" sort as first-party
-src = ["app", "tools/gke-guard", "tools/log-parser", "tools/slo-report", "tools/disk-report", "tools/url-check"]
+src = ["app", "tools/gke-guard", "tools/log-parser", "tools/slo-report", "tools/disk-report", "tools/url-check", "tools/llm-bench"]
 extend-exclude = ["app/.venv"]
 
 [tool.ruff.lint]

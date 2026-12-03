@@ -1,0 +1,72 @@
+# vLLM on one NVIDIA L4 (Day 21): same model and API as vllm-cpu.yaml, so llm-bench results compare directly.
+# Needs the GPU node pool:  terraform apply with -var enable_gpu_pool=true
+#   kubectl apply -f k8s/llm/vllm-gpu.yaml
+#   kubectl -n llm port-forward svc/vllm 8000:8000
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: llm
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: llm
+  labels: {app: vllm, backend: gpu}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: vllm}
+  template:
+    metadata:
+      labels: {app: vllm, backend: gpu}
+    spec:
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-l4   # land on the GPU pool (Day 18 fault 7, done right)
+      tolerations:
+        - key: nvidia.com/gpu                         # GKE taints GPU nodes; tolerate it
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest   # pin to a version tag after the first successful run
+          args: ["--model", "Qwen/Qwen3-0.6B", "--max-model-len", "4096",
+                 "--gpu-memory-utilization", "0.85", "--port", "8000"]
+          env:
+            - name: HF_HOME
+              value: /cache/huggingface
+          ports:
+            - {name: http, containerPort: 8000}
+          resources:
+            requests: {cpu: "2", memory: 8Gi}
+            limits: {nvidia.com/gpu: 1, memory: 14Gi}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+            - {name: dshm, mountPath: /dev/shm}
+      volumes:
+        - name: cache
+          emptyDir: {sizeLimit: 20Gi}
+        - name: dshm
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: llm
+  labels: {app: vllm}
+spec:
+  selector: {app: vllm}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

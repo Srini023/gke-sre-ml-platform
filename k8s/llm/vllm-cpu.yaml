@@ -1,0 +1,68 @@
+# vLLM on CPU (Day 20): Qwen/Qwen3-0.6B, OpenAI-compatible API on port 8000.
+# Needs a node with about 8 vCPUs and 32 GB RAM (n2-standard-8). The model (about 1.5 GB) is
+# downloaded from Hugging Face at start-up; no token is needed for this model.
+#   kubectl apply -f k8s/llm/vllm-cpu.yaml
+#   kubectl -n llm port-forward svc/vllm 8000:8000
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: llm
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: llm
+  labels: {app: vllm, backend: cpu}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: vllm}
+  template:
+    metadata:
+      labels: {app: vllm, backend: cpu}
+    spec:
+      containers:
+        - name: vllm
+          image: public.ecr.aws/q9t5s3a7/vllm-cpu-release-repo:latest  # pin to the digest after the first pull
+          args: ["--model", "Qwen/Qwen3-0.6B", "--max-model-len", "2048", "--port", "8000"]
+          env:
+            - name: VLLM_CPU_KVCACHE_SPACE   # GB of RAM for the KV cache
+              value: "4"
+            - name: HF_HOME
+              value: /cache/huggingface
+          ports:
+            - {name: http, containerPort: 8000}
+          resources:
+            requests: {cpu: "6", memory: 16Gi}
+            limits: {memory: 24Gi}
+          startupProbe:          # model download + load can take several minutes on CPU
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+            - {name: dshm, mountPath: /dev/shm}
+      volumes:
+        - name: cache
+          emptyDir: {sizeLimit: 10Gi}
+        - name: dshm
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: llm
+  labels: {app: vllm}
+spec:
+  selector: {app: vllm}
+  ports:
+    - {name: http, port: 8000, targetPort: http}
