@@ -16,12 +16,15 @@ metadata:
   labels: {app: vllm, backend: cpu}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate   # one big pod: stop the old one first, or the new one cannot fit
   selector:
     matchLabels: {app: vllm}
   template:
     metadata:
       labels: {app: vllm, backend: cpu}
     spec:
+      enableServiceLinks: false   # stop k8s injecting VLLM_PORT=tcp://... (collides with vLLM own env var)
       containers:
         - name: vllm
           image: public.ecr.aws/q9t5s3a7/vllm-cpu-release-repo:latest  # pin to the digest after the first pull

@@ -15,12 +15,15 @@ metadata:
   labels: {app: vllm, backend: gpu}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate   # one big pod: stop the old one first, or the new one cannot fit
   selector:
     matchLabels: {app: vllm}
   template:
     metadata:
       labels: {app: vllm, backend: gpu}
     spec:
+      enableServiceLinks: false   # stop k8s injecting VLLM_PORT=tcp://... (collides with vLLM own env var)
       nodeSelector:
         cloud.google.com/gke-accelerator: nvidia-l4   # land on the GPU pool (Day 18 fault 7, done right)
       tolerations:
