@@ -27,7 +27,7 @@ spec:
       nodeSelector:
         cloud.google.com/gke-accelerator: nvidia-l4   # land on the GPU pool (Day 18 fault 7, done right)
       tolerations:
-        - key: nvidia.com/gpu                         # GKE taints GPU nodes; tolerate it
+        - key: nvidia.com/gpu                         # GPU pool is tainted in infra/gcp/gpu.tf; tolerate it
           operator: Exists
           effect: NoSchedule
       containers:
