@@ -2,8 +2,9 @@
 # Off by default, so a normal `terraform apply` creates no GPU and costs nothing extra.
 # Turn it on for a lab session only:
 #   terraform plan -var enable_gpu_pool=true -out=tfplan && terraform apply tfplan
-# GKE automatically taints GPU nodes with nvidia.com/gpu=present:NoSchedule, so only pods
-# that tolerate the taint and request nvidia.com/gpu are scheduled there.
+# The pool sets an explicit nvidia.com/gpu=present:NoSchedule taint. On Day 21 the GPU node came up with
+# no taint at all, so ordinary pods could have been scheduled onto the expensive node; now only pods that
+# tolerate the taint (and request nvidia.com/gpu) can run there.
 
 variable "enable_gpu_pool" {
   description = "Create a single Spot GPU node for LLM serving labs. Destroy after each session."
@@ -52,6 +53,12 @@ resource "google_container_node_pool" "gpu" {
 
     labels = {
       workload = "llm"
+    }
+
+    taint {
+      key    = "nvidia.com/gpu"
+      value  = "present"
+      effect = "NO_SCHEDULE"
     }
   }
 
