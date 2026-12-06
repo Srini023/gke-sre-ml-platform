@@ -40,7 +40,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
-DISRUPTIVE_JOB = re.compile(r"\b(shutdown|reboot|halt|poweroff)\.target\s+start\b")
+SHUTDOWN_JOB = re.compile(r"\b(shutdown|reboot|halt|poweroff)\.target\s+start\b")
 
 # A runner takes (argv, timeout_seconds) and returns (exit_code, combined_output).
 Runner = Callable[[list[str], float], tuple[int, str]]
@@ -77,7 +77,7 @@ def run_command(argv: list[str], timeout: float) -> tuple[int, str]:
 
 def is_shutting_down(list_jobs_output: str) -> bool:
     """True if `systemctl list-jobs` shows a shutdown, reboot, halt or poweroff target being started."""
-    return any(DISRUPTIVE_JOB.search(line) for line in list_jobs_output.splitlines())
+    return any(SHUTDOWN_JOB.search(line) for line in list_jobs_output.splitlines())
 
 
 class Deadline:
@@ -122,7 +122,7 @@ def graceful_shutdown(args: argparse.Namespace, runner: Runner | None = None,
     if not args.force:
         code, jobs = runner(["systemctl", "list-jobs", "--no-legend"], deadline.remaining())
         if code != 0 or not is_shutting_down(jobs):
-            # Not an error: the hook can also run when nothing disruptive is queued.
+            # Not an error: the hook can also run when no shutdown is queued.
             return Report("not-shutting-down", True)
 
     steps: list[Step] = []

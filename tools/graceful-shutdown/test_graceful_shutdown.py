@@ -38,7 +38,7 @@ class FakeRunner:
 
 def make_args(argv: list[str] | None = None):
     base = ["--drain-cmd", "drain disable", "--stop-cmd", "stopapp", "--status-cmd", "statusapp",
-            "--stopped-text", "STOPPED", "--log-cmd", "shiplogs-a", "--log-cmd", "shiplogs-b", "--poll", "1"]
+            "--stopped-text", "stopped", "--log-cmd", "shiplogs-a", "--log-cmd", "shiplogs-b", "--poll", "1"]
     return gs.build_parser().parse_args(base + (argv or []))
 
 
@@ -47,7 +47,7 @@ def happy_answers(**overrides):
         "systemctl": (0, SHUTDOWN_JOBS),
         "drain": (0, "pool member disabled"),
         "stopapp": (0, "stopping"),
-        "statusapp": (0, "Process is in STOPPED state"),
+        "statusapp": (0, "app: stopped"),
         "shiplogs-a": (0, ""),
         "shiplogs-b": (0, ""),
     }
@@ -64,7 +64,7 @@ def run(answers, argv=None, clock=None, cost=0.0):
 
 # --- detecting a real shutdown -------------------------------------------------------------
 
-def test_detects_disruptive_jobs():
+def test_detects_shutdown_jobs():
     assert gs.is_shutting_down("12 reboot.target start waiting")
     assert gs.is_shutting_down("7 halt.target start running")
     assert not gs.is_shutting_down("")
@@ -95,14 +95,14 @@ def test_happy_path_runs_steps_in_order():
 
 def test_failed_drain_is_not_hidden_by_a_good_status_check():
     """Regression test for the Bash original: its final status check reset RC=0, masking a failed drain."""
-    report, runner = run(happy_answers(drain=(1, "F5 API error")))
+    report, runner = run(happy_answers(drain=(1, "load balancer API error")))
     assert report.exit_code == 1
     assert [s.name for s in report.steps if not s.ok] == ["drain"]
     assert "stopapp" in runner.calls  # still stops the app after a failed drain
 
 
 def test_failed_stop_is_reported():
-    report, _ = run(happy_answers(stopapp=(1, "watchdog error"), statusapp=(0, "running")))
+    report, _ = run(happy_answers(stopapp=(1, "process manager error"), statusapp=(0, "running")))
     failed = [s.name for s in report.steps if not s.ok]
     # the app never stops, so verify uses up the budget and log shipping is skipped
     assert report.exit_code == 1 and failed[:2] == ["stop", "verify-stopped"]
@@ -110,7 +110,7 @@ def test_failed_stop_is_reported():
 
 def test_waits_until_the_app_reports_stopped():
     clock = FakeClock()
-    report, runner = run(happy_answers(statusapp=[(0, "running"), (0, "running"), (0, "STOPPED")]), clock=clock)
+    report, runner = run(happy_answers(statusapp=[(0, "running"), (0, "running"), (0, "app: stopped")]), clock=clock)
     assert report.ok
     assert runner.calls.count("statusapp") == 3
     assert clock.now == 2  # slept twice with --poll 1, not a fixed sleep
@@ -161,6 +161,6 @@ def test_run_command_handles_missing_binary_and_timeout():
 def test_main_prints_json_and_returns_exit_code(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(gs, "run_command", FakeRunner(happy_answers(drain=(1, "boom"))))
     argv = ["--drain-cmd", "drain", "--stop-cmd", "stopapp", "--status-cmd", "statusapp", "--stopped-text",
-            "STOPPED", "--lock-file", str(tmp_path / "l"), "--json"]
+            "stopped", "--lock-file", str(tmp_path / "l"), "--json"]
     assert gs.main(argv) == 1
     assert '"ok": false' in capsys.readouterr().out
