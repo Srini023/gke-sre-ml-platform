@@ -20,6 +20,9 @@ What the rewrite fixes, and why:
   * A per-step limit (--step-timeout) inside that budget. Found in a real GCE test: a slow load-balancer
     drain used up the whole budget, so the app was never stopped and its logs were never shipped. Now a slow
     step fails on its own and the later steps still run.
+  * Progress is printed as it happens, and flushed. Also found in the GCE test: when the platform killed a hook
+    that ran too long, the report (printed only at the end) was lost with it. Now each step prints a "run" line
+    before it starts and its result as soon as it finishes, so a killed hook still shows how far it got.
   * Log shipping runs last (after the app is confirmed stopped, so files are complete) and its failures are
     reported instead of being sent to /dev/null.
   * Commands are passed in as options, so the same tool works with any load balancer or process manager,
@@ -116,11 +119,18 @@ def wait_until_stopped(status_cmd: str, stopped_text: str, runner: Runner, deadl
     return Step("verify-stopped", False, f"still not stopped when time ran out; last status: {last[:200]}")
 
 
+def format_step(step: Step) -> str:
+    return f"{'OK  ' if step.ok else 'FAIL'}  {step.name:<15} {step.detail}"
+
+
 def graceful_shutdown(args: argparse.Namespace, runner: Runner | None = None,
                       clock: Callable[[], float] = time.monotonic,
-                      sleep: Callable[[float], None] = time.sleep) -> Report:
+                      sleep: Callable[[float], None] = time.sleep,
+                      progress: Callable[[str], None] | None = None) -> Report:
+    """Run the steps. progress(line) is called before each step starts and as soon as it finishes."""
     runner = runner or run_command  # looked up at call time, so tests can replace it
     deadline = Deadline(args.deadline, clock)
+    say = progress or (lambda line: None)
 
     if not args.force:
         code, jobs = runner(["systemctl", "list-jobs", "--no-legend"], deadline.remaining())
@@ -129,12 +139,22 @@ def graceful_shutdown(args: argparse.Namespace, runner: Runner | None = None,
             return Report("not-shutting-down", True)
 
     steps: list[Step] = []
+
+    def record(name: str, do: Callable[[], Step]) -> None:
+        say(f"RUN   {name:<15} ({deadline.remaining():.0f}s of budget left)")
+        step = do()
+        steps.append(step)
+        say(format_step(step))
+
+    say(f"START shutdown detected; budget {args.deadline:.0f}s, step limit {args.step_timeout:.0f}s")
     # Keep going after a failure: a stopped app with a failed drain is still better than a running one.
-    steps.append(run_step("drain", args.drain_cmd, runner, deadline, args.step_timeout))
-    steps.append(run_step("stop", args.stop_cmd, runner, deadline, args.step_timeout))
-    steps.append(wait_until_stopped(args.status_cmd, args.stopped_text, runner, deadline, args.poll, sleep))
+    record("drain", lambda: run_step("drain", args.drain_cmd, runner, deadline, args.step_timeout))
+    record("stop", lambda: run_step("stop", args.stop_cmd, runner, deadline, args.step_timeout))
+    record("verify-stopped",
+           lambda: wait_until_stopped(args.status_cmd, args.stopped_text, runner, deadline, args.poll, sleep))
     for i, cmd in enumerate(args.log_cmd, start=1):
-        steps.append(run_step(f"ship-logs-{i}", cmd, runner, deadline, args.step_timeout))
+        record(f"ship-logs-{i}", lambda cmd=cmd, i=i: run_step(f"ship-logs-{i}", cmd, runner, deadline,
+                                                               args.step_timeout))
 
     return Report("completed", all(s.ok for s in steps), steps)
 
@@ -154,7 +174,7 @@ def render(report: Report) -> str:
         return "No shutdown, reboot, halt or poweroff job queued: nothing to do."
     if report.action == "locked":
         return "Another graceful-shutdown run holds the lock: nothing to do."
-    lines = [f"{'OK  ' if s.ok else 'FAIL'}  {s.name:<15} {s.detail}" for s in report.steps]
+    lines = [format_step(s) for s in report.steps]
     lines.append("RESULT: " + ("all steps succeeded" if report.ok else "at least one step FAILED"))
     return "\n".join(lines)
 
@@ -178,11 +198,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    report = with_lock(args.lock_file, lambda: graceful_shutdown(args))
     if args.json:
+        report = with_lock(args.lock_file, lambda: graceful_shutdown(args))
         print(json.dumps({"action": report.action, "ok": report.ok, "steps": [asdict(s) for s in report.steps]}))
+        return report.exit_code
+
+    # Text mode: stream each line and flush it. Output to a pipe (as in a shutdown hook) is block-buffered,
+    # so without flush=True a hook killed by the platform would lose even the lines already "printed".
+    def say(line: str) -> None:
+        print(line, flush=True)
+
+    report = with_lock(args.lock_file, lambda: graceful_shutdown(args, progress=say))
+    if report.action == "completed":
+        say("RESULT: " + ("all steps succeeded" if report.ok else "at least one step FAILED"))
     else:
-        print(render(report))
+        say(render(report))
     return report.exit_code
 
 

@@ -66,8 +66,12 @@ observed through the serial console and the hook's own log.
 4. **Compute Engine does cut a long hook off (E5)**: here about 2 minutes after the hook started. Google
    documents shutdown scripts as best effort, so the right design is a budget well inside that, not a number to
    build on. Our 60 s budget finished in every run.
-5. **A killed hook left no result lines (E5)**, because `graceful-shutdown` prints its report only at the end.
-   **Next improvement:** print each step as it finishes, so a forced kill still leaves evidence.
+5. **A killed hook left no result lines (E5)**, because `graceful-shutdown` printed its report only at the end.
+   **Fixed the same day:** each step now prints a `RUN` line before it starts and its result as soon as it
+   finishes, with `flush=True`. Output to a pipe is block-buffered, so without the flush even printed lines die
+   with the process; the lab hook's `sed` needed `-u` for the same reason. A test starts the tool through a pipe,
+   kills it while `stop` hangs, and checks `OK drain` and `RUN stop` are in the output. Killed the same way, the
+   old version printed nothing.
 
 ### Small bugs met on the way (and fixed)
 
@@ -83,6 +87,11 @@ A shutdown hook that drains it from the load balancer, stops the app, verifies i
 acts when systemd has a shutdown job queued, takes a kernel lock so two runs cannot overlap, and works within a
 time budget, with a per-step limit, so a slow load balancer cannot stop the rest from running. Every step reports
 its result, and the exit code reflects any failure.
+
+**Your hook was killed by the platform. How do you know how far it got?**
+It prints each step as it starts and finishes, and flushes every line, because output to a pipe is
+block-buffered and dies with the process. Anything else in the pipeline must be unbuffered too (`sed -u`).
+I tested it by killing the process through a pipe mid-step: the finished steps are in the output.
 
 **Your shutdown script has never failed. Why change it?**
 Because its failures would be silent. I reproduced three with fake commands: a failed drain reported as success,

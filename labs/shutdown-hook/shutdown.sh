@@ -16,7 +16,7 @@ LOG=/var/log/shutdown-hook.log
     --stop-cmd "/opt/lab/app-ctl.sh stop" \
     --status-cmd "/opt/lab/app-ctl.sh status" --stopped-text stopped \
     --log-cmd /opt/lab/ship-logs.sh \
-    --deadline "${deadline:-60}" --step-timeout "${step:-20}" --poll 1 2>&1 | sed 's/^/LAB-HOOK: /'
+    --deadline "${deadline:-60}" --step-timeout "${step:-20}" --poll 1 2>&1 | sed -u 's/^/LAB-HOOK: /'
   echo "LAB-HOOK: graceful-shutdown exit=${PIPESTATUS[0]}"
   echo "LAB-HOOK: end $(date -u +%T.%3N)"
 } 2>&1 | tee -a "$LOG"

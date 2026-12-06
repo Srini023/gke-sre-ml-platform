@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 import fcntl
+import pathlib
+import signal
+import subprocess
+import sys
+import time
 
 import graceful_shutdown as gs
 
@@ -189,3 +194,55 @@ def test_main_prints_json_and_returns_exit_code(tmp_path, capsys, monkeypatch):
             "stopped", "--lock-file", str(tmp_path / "l"), "--json"]
     assert gs.main(argv) == 1
     assert '"ok": false' in capsys.readouterr().out
+
+
+# --- progress output (found in the GCE lab: a killed hook lost its whole report) ------------------------
+
+def test_each_step_is_reported_as_soon_as_it_finishes():
+    """If the process dies during 'stop', the drain result must already be out."""
+    lines: list[str] = []
+
+    class Killed(Exception):
+        pass
+
+    def runner(argv, timeout):
+        if argv[0] == "stopapp":
+            raise Killed  # stands in for the platform killing the hook mid-step
+        return {"systemctl": (0, SHUTDOWN_JOBS), "drain": (0, "pool member disabled")}[argv[0]]
+
+    try:
+        gs.graceful_shutdown(make_args(), runner=runner, clock=FakeClock(), sleep=lambda s: None,
+                             progress=lines.append)
+    except Killed:
+        pass
+    assert lines[0].startswith("START")
+    assert [line.split()[0:2] for line in lines[1:]] == [["RUN", "drain"], ["OK", "drain"], ["RUN", "stop"]]
+
+
+def test_text_output_streams_steps_then_one_result_line(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(gs, "run_command", FakeRunner(happy_answers(drain=(1, "load balancer API error"))))
+    argv = ["--drain-cmd", "drain", "--stop-cmd", "stopapp", "--status-cmd", "statusapp", "--stopped-text",
+            "stopped", "--lock-file", str(tmp_path / "l")]
+    assert gs.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("START")
+    assert [line for line in out if line.startswith(("OK", "FAIL"))] == [
+        line for line in out if line.split()[0] in ("OK", "FAIL")]  # each result once
+    assert sum(line.startswith("FAIL  drain") for line in out) == 1
+    assert out[-1] == "RESULT: at least one step FAILED"
+
+
+def test_killed_process_still_leaves_finished_steps_in_a_pipe(tmp_path):
+    """Real process, output to a pipe (block-buffered), killed while 'stop' hangs: lines must be flushed."""
+    script = pathlib.Path(gs.__file__)
+    proc = subprocess.Popen(
+        [sys.executable, str(script), "--force", "--drain-cmd", "true", "--stop-cmd", "sleep 30",
+         "--status-cmd", "echo app: stopped", "--stopped-text", "stopped",
+         "--lock-file", str(tmp_path / "l"), "--deadline", "60", "--step-timeout", "40"],
+        stdout=subprocess.PIPE, text=True)
+    time.sleep(3)          # long enough to start, finish the drain and hang in 'stop'
+    proc.send_signal(signal.SIGKILL)
+    out, _ = proc.communicate(timeout=10)
+    assert "OK    drain" in out
+    assert "RUN   stop" in out
+    assert "RESULT" not in out  # it really was killed mid-run
