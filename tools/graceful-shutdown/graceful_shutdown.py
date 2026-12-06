@@ -17,6 +17,9 @@ What the rewrite fixes, and why:
     is killed, so a crash can never leave a stale lock that silently skips the drain on every later shutdown.
   * One overall time budget (--deadline) instead of fixed sleeps. Shutdown hooks only get limited time, so
     the script polls for "stopped" and gives up cleanly rather than being killed halfway.
+  * A per-step limit (--step-timeout) inside that budget. Found in a real GCE test: a slow load-balancer
+    drain used up the whole budget, so the app was never stopped and its logs were never shipped. Now a slow
+    step fails on its own and the later steps still run.
   * Log shipping runs last (after the app is confirmed stopped, so files are complete) and its failures are
     reported instead of being sent to /dev/null.
   * Commands are passed in as options, so the same tool works with any load balancer or process manager,
@@ -91,10 +94,10 @@ class Deadline:
         return max(0.0, self._end - self._clock())
 
 
-def run_step(name: str, cmd: str, runner: Runner, deadline: Deadline) -> Step:
+def run_step(name: str, cmd: str, runner: Runner, deadline: Deadline, step_timeout: float) -> Step:
     if deadline.remaining() <= 0:
         return Step(name, False, "skipped: time budget used up")
-    code, out = runner(shlex.split(cmd), deadline.remaining())
+    code, out = runner(shlex.split(cmd), min(step_timeout, deadline.remaining()))
     if code == 0:
         return Step(name, True, out[:200])
     return Step(name, False, f"exit {code}: {out[:200]}")
@@ -127,11 +130,11 @@ def graceful_shutdown(args: argparse.Namespace, runner: Runner | None = None,
 
     steps: list[Step] = []
     # Keep going after a failure: a stopped app with a failed drain is still better than a running one.
-    steps.append(run_step("drain", args.drain_cmd, runner, deadline))
-    steps.append(run_step("stop", args.stop_cmd, runner, deadline))
+    steps.append(run_step("drain", args.drain_cmd, runner, deadline, args.step_timeout))
+    steps.append(run_step("stop", args.stop_cmd, runner, deadline, args.step_timeout))
     steps.append(wait_until_stopped(args.status_cmd, args.stopped_text, runner, deadline, args.poll, sleep))
     for i, cmd in enumerate(args.log_cmd, start=1):
-        steps.append(run_step(f"ship-logs-{i}", cmd, runner, deadline))
+        steps.append(run_step(f"ship-logs-{i}", cmd, runner, deadline, args.step_timeout))
 
     return Report("completed", all(s.ok for s in steps), steps)
 
@@ -165,6 +168,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--log-cmd", action="append", default=[], help="log-shipping command (repeat for several)")
     ap.add_argument("--lock-file", default="/run/graceful-shutdown.lock")
     ap.add_argument("--deadline", type=float, default=60.0, help="total seconds for all steps (default 60)")
+    ap.add_argument("--step-timeout", type=float, default=20.0,
+                    help="most seconds any one command may take, inside --deadline (default 20)")
     ap.add_argument("--poll", type=float, default=2.0, help="seconds between status checks (default 2)")
     ap.add_argument("--force", action="store_true", help="run even if no shutdown job is queued (for testing)")
     ap.add_argument("--json", action="store_true", help="print JSON instead of text")

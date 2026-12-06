@@ -20,18 +20,28 @@ class FakeClock:
 
 
 class FakeRunner:
-    """Answers commands by their first word. A list of answers is used in order; the last one repeats."""
+    """Answers commands by their first word. A list of answers is used in order; the last one repeats.
 
-    def __init__(self, answers: dict[str, object], clock: FakeClock | None = None, cost: float = 0.0):
+    durations: seconds a command takes; if that is more than the timeout it is given, it "times out"
+    like run_command does (exit 124) after using the whole timeout.
+    """
+
+    def __init__(self, answers: dict[str, object], clock: FakeClock | None = None, cost: float = 0.0,
+                 durations: dict[str, float] | None = None):
         self.answers = {k: (v if isinstance(v, list) else [v]) for k, v in answers.items()}
         self.calls: list[str] = []
-        self.clock, self.cost = clock, cost
+        self.timeouts: dict[str, float] = {}
+        self.clock, self.cost, self.durations = clock, cost, durations or {}
 
     def __call__(self, argv: list[str], timeout: float) -> tuple[int, str]:
         key = argv[0]
         self.calls.append(key)
+        self.timeouts[key] = timeout
+        took = self.durations.get(key, self.cost)
         if self.clock:
-            self.clock.now += self.cost
+            self.clock.now += min(took, timeout)
+        if took > timeout:
+            return 124, f"timed out after {timeout:.0f}s"
         queue = self.answers[key]
         return queue.pop(0) if len(queue) > 1 else queue[0]
 
@@ -55,9 +65,9 @@ def happy_answers(**overrides):
     return answers
 
 
-def run(answers, argv=None, clock=None, cost=0.0):
+def run(answers, argv=None, clock=None, cost=0.0, durations=None):
     clock = clock or FakeClock()
-    runner = FakeRunner(answers, clock, cost)
+    runner = FakeRunner(answers, clock, cost, durations)
     report = gs.graceful_shutdown(make_args(argv), runner=runner, clock=clock, sleep=clock.sleep)
     return report, runner
 
@@ -123,6 +133,21 @@ def test_gives_up_when_the_time_budget_runs_out():
     # log shipping is skipped, not run past the budget
     assert all(not s.ok and "skipped" in s.detail for s in report.steps if s.name.startswith("ship-logs"))
     assert report.exit_code == 1
+
+
+def test_slow_drain_cannot_starve_the_later_steps():
+    """Found in the GCE lab: a 100 s drain used the whole 60 s budget, so the app was never stopped."""
+    report, runner = run(happy_answers(), ["--deadline", "60", "--step-timeout", "20"], durations={"drain": 100})
+    status = {s.name: s.ok for s in report.steps}
+    assert status == {"drain": False, "stop": True, "verify-stopped": True, "ship-logs-1": True, "ship-logs-2": True}
+    assert "timed out after 20s" in report.steps[0].detail
+    assert report.exit_code == 1
+
+
+def test_step_timeout_never_exceeds_what_is_left_of_the_budget():
+    _, runner = run(happy_answers(), ["--deadline", "25", "--step-timeout", "20"], durations={"drain": 15})
+    assert runner.timeouts["drain"] == 20
+    assert runner.timeouts["stopapp"] == 10  # only 10 s of the 25 s budget left
 
 
 def test_log_shipping_failure_is_reported_not_swallowed():
