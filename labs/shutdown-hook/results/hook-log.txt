@@ -1,0 +1,90 @@
+LAB-HOOK: start 09:02:33.574 deadline=60s drain-mode=ok force=no
+LAB-HOOK: systemd jobs queued right now:
+LAB-HOOK:   775 network-online.target                                             stop  waiting
+LAB-HOOK:   663 swap.target                                                       stop  waiting
+LAB-HOOK:   746 integritysetup.target                                             stop  waiting
+LAB-HOOK:   780 veritysetup.target                                                stop  waiting
+LAB-HOOK:   735 systemd-fsck-root.service                                         stop  waiting
+LAB-HOOK:   738 systemd-networkd-wait-online.service                              stop  waiting
+LAB-HOOK:   646 final.target                                                      start waiting
+LAB-HOOK:   705 sysinit.target                                                    stop  waiting
+LAB-HOOK:   639 umount.target                                                     start waiting
+LAB-HOOK:   737 systemd-networkd.service                                          stop  waiting
+LAB-HOOK:   636 systemd-poweroff.service                                          start waiting
+LAB-HOOK:   673 uuidd.socket                                                      stop  waiting
+LAB-HOOK:   643 run-credentials-systemd\x2dsysctl.service.mount                   stop  waiting
+LAB-HOOK:   742 systemd-modules-load.service                                      stop  waiting
+LAB-HOOK:   754 systemd-resolved.service                                          stop  waiting
+LAB-HOOK: app before: app: running
+LAB-HOOK: OK    drain           drain: pool member disabled
+LAB-HOOK: Copying file://- to gs://srevert-sri023-shutdown-lab/drain/shutdown-lab-vm-1796547753.txt
+LAB-HOOK: OK    stop            app: stopping
+LAB-HOOK: OK    verify-stopped  application reports stopped
+LAB-HOOK: OK    ship-logs-1     Copying file:///var/log/demo-app.log to gs://srevert-sri023-shutdown-lab/app-logs/shutdown-lab-vm-1796547758.log
+LAB-HOOK: RESULT: all steps succeeded
+LAB-HOOK: graceful-shutdown exit=0
+LAB-HOOK: end 09:02:40.551
+LAB-HOOK: start 09:06:38.128 deadline=60s drain-mode=fail force=no
+LAB-HOOK: systemd jobs queued right now:
+LAB-HOOK:   701 final.target                                                      start waiting
+LAB-HOOK:   558 poweroff.target                                                   start waiting
+LAB-HOOK:   560 shutdown.target                                                   start waiting
+LAB-HOOK:   695 umount.target                                                     start waiting
+LAB-HOOK: app before: app: running
+LAB-HOOK: FAIL  drain           exit 1: drain: load balancer API error (simulated)
+LAB-HOOK: OK    stop            app: stopping
+LAB-HOOK: OK    verify-stopped  application reports stopped
+LAB-HOOK: OK    ship-logs-1     Copying file:///var/log/demo-app.log to gs://srevert-sri023-shutdown-lab/app-logs/shutdown-lab-vm-1796547998.log
+LAB-HOOK: RESULT: at least one step FAILED
+LAB-HOOK: graceful-shutdown exit=1
+LAB-HOOK: end 09:06:43.378
+LAB-HOOK: start 09:10:09.197 deadline=60s drain-mode=slow force=no
+LAB-HOOK: systemd jobs queued right now:
+LAB-HOOK:   696 umount.target                                                     start waiting
+LAB-HOOK:   561 shutdown.target                                                   start waiting
+LAB-HOOK:   558 poweroff.target                                                   start waiting
+LAB-HOOK:   560 final.target                                                      start waiting
+LAB-HOOK: app before: app: running
+LAB-HOOK: FAIL  drain           exit 124: timed out after 60s
+LAB-HOOK: FAIL  stop            skipped: time budget used up
+LAB-HOOK: FAIL  verify-stopped  still not stopped when time ran out; last status: 
+LAB-HOOK: FAIL  ship-logs-1     skipped: time budget used up
+LAB-HOOK: RESULT: at least one step FAILED
+LAB-HOOK: graceful-shutdown exit=1
+LAB-HOOK: end 09:11:09.609
+LAB-HOOK: start 09:14:48.761 deadline=60s step-timeout=20s drain-mode=slow force=no
+LAB-HOOK: systemd jobs queued right now:
+LAB-HOOK:   558 poweroff.target                                                   start waiting
+LAB-HOOK:   570 shutdown.target                                                   start waiting
+LAB-HOOK:   563 umount.target                                                     start waiting
+LAB-HOOK:   562 final.target                                                      start waiting
+LAB-HOOK: app before: app: running
+LAB-HOOK: FAIL  drain           exit 124: timed out after 20s
+LAB-HOOK: OK    stop            app: stopping
+LAB-HOOK: OK    verify-stopped  application reports stopped
+LAB-HOOK: OK    ship-logs-1     Copying file:///var/log/demo-app.log to gs://srevert-sri023-shutdown-lab/app-logs/shutdown-lab-vm-1796548508.log
+LAB-HOOK: RESULT: at least one step FAILED
+LAB-HOOK: graceful-shutdown exit=1
+LAB-HOOK: end 09:15:13.879
+LAB-HOOK: start 09:19:33.203 deadline=200s step-timeout=180s drain-mode=slow force=no
+LAB-HOOK: systemd jobs queued right now:
+LAB-HOOK:   697 final.target                                                      start waiting
+LAB-HOOK:   562 shutdown.target                                                   start waiting
+LAB-HOOK:   698 umount.target                                                     start waiting
+LAB-HOOK:   558 poweroff.target                                                   start waiting
+LAB-HOOK: app before: app: running
+LAB-HOOK: start 09:23:16.153 deadline=60s step-timeout=20s drain-mode=ok force=no
+LAB-HOOK: systemd jobs queued right now:
+LAB-HOOK:   558 poweroff.target                                                   start waiting
+LAB-HOOK:   570 shutdown.target                                                   start waiting
+LAB-HOOK:   567 final.target                                                      start waiting
+LAB-HOOK:   560 umount.target                                                     start waiting
+LAB-HOOK: app before: app: running
+LAB-HOOK: OK    drain           drain: pool member disabled
+LAB-HOOK: Copying file://- to gs://srevert-sri023-shutdown-lab/drain/shutdown-lab-vm-1796548996.txt
+LAB-HOOK: OK    stop            app: stopping
+LAB-HOOK: OK    verify-stopped  application reports stopped
+LAB-HOOK: OK    ship-logs-1     Copying file:///var/log/demo-app.log to gs://srevert-sri023-shutdown-lab/app-logs/shutdown-lab-vm-1796549001.log
+LAB-HOOK: RESULT: all steps succeeded
+LAB-HOOK: graceful-shutdown exit=0
+LAB-HOOK: end 09:23:23.028
