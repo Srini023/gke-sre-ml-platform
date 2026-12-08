@@ -13,4 +13,10 @@ spec:
     - port: http
       path: /metrics
       interval: {{ .Values.serviceMonitor.interval }}
+  {{- if .Values.rollout.enabled }}
+  # Copy Argo's pod label onto every sample, so canary-check can split metrics by version
+  # (Prometheus renames it rollouts_pod_template_hash).
+  podTargetLabels:
+    - rollouts-pod-template-hash
+  {{- end }}
 {{- end }}

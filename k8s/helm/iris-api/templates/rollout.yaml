@@ -1,0 +1,35 @@
+{{- if .Values.rollout.enabled }}
+# Argo Rollouts replaces the Deployment. Each canary step shifts weight, waits, then runs canary-check:
+# exit 0 continues; any other exit aborts the rollout and sends all traffic back to the stable version.
+# Without a traffic router, weight is approximated by the share of canary pods behind the Service.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    {{- include "iris.podTemplate" . | nindent 4 }}
+  strategy:
+    canary:
+      steps:
+        {{- range .Values.rollout.canaryWeights }}
+        - setWeight: {{ . }}
+        - pause:
+            duration: {{ $.Values.rollout.pause }}
+        - analysis:
+            templates:
+              - templateName: {{ $.Release.Name }}-canary-check
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+              - name: stable-hash
+                valueFrom:
+                  podTemplateHashValue: Stable
+        {{- end }}
+{{- end }}

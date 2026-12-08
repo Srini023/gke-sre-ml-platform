@@ -1,0 +1,67 @@
+{{- if .Values.rollout.enabled }}
+{{- $a := .Values.rollout.analysis }}
+# canary-check runs as a Job. Argo passes the canary and stable pod-template hashes as arguments,
+# so the Job needs no Kubernetes API access: only the Prometheus HTTP API.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-canary-check
+spec:
+  args:
+    - name: canary-hash
+    - name: stable-hash
+  metrics:
+    - name: canary-check
+      failureLimit: 0          # one failed or inconclusive measurement aborts the rollout
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 120
+            template:
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 10001
+                containers:
+                  - name: canary-check
+                    image: {{ $a.image }}
+                    command: ["python", "/opt/canary-check/canary_check.py"]
+                    args:
+                      - --prometheus={{ $a.prometheus }}
+                      - --namespace={{ .Release.Namespace }}
+                      - --route={{ .Values.slo.route }}
+                      - --canary-hash={{ "{{args.canary-hash}}" }}
+                      - --stable-hash={{ "{{args.stable-hash}}" }}
+                      - --window={{ $a.window }}
+                      - --min-requests={{ $a.minRequests }}
+                      - --max-error-rate={{ $a.maxErrorRate }}
+                      - --error-margin={{ $a.errorMargin }}
+                      - --max-p99-ms={{ $a.maxP99Ms }}
+                      - --latency-ratio={{ $a.latencyRatio }}
+                    volumeMounts:
+                      - name: script
+                        mountPath: /opt/canary-check
+                        readOnly: true
+                    resources:
+                      requests:
+                        cpu: 20m
+                        memory: 32Mi
+                      limits:
+                        cpu: 200m
+                        memory: 128Mi
+                volumes:
+                  - name: script
+                    configMap:
+                      name: {{ .Release.Name }}-canary-check
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-canary-check
+data:
+  canary_check.py: |-
+{{ .Files.Get "files/canary_check.py" | indent 4 }}
+{{- end }}

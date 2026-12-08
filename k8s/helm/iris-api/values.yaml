@@ -36,3 +36,20 @@ slo:
     objective: 95
     thresholdSeconds: "0.25"
     errorBudget: 0.05
+
+# Progressive delivery with Argo Rollouts (Day 24). Off by default: the chart renders a plain Deployment.
+# On: a Rollout replaces it, and every canary step is judged by canary-check against Prometheus.
+# Needs the Argo Rollouts controller in the cluster.
+rollout:
+  enabled: false
+  canaryWeights: [25, 50]       # each weight: setWeight -> pause -> analysis; then 100%
+  pause: 2m
+  analysis:
+    prometheus: http://prometheus-operated.monitoring.svc:9090
+    image: python:3.12-slim
+    window: 2m                  # should not exceed the pause, so it measures this step only
+    minRequests: 50
+    maxErrorRate: "0.01"        # matches the 99.5% availability SLO with margin for a short window
+    errorMargin: "0.005"
+    maxP99Ms: "250"             # matches the latency SLO threshold (0.25 s)
+    latencyRatio: "1.2"

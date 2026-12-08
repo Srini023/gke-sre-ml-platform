@@ -182,3 +182,14 @@ def test_make_fetch_reads_values_nan_and_errors(prometheus_server):
 def test_unreachable_prometheus_raises():
     with pytest.raises(cc.PrometheusError):
         cc.make_fetch("http://127.0.0.1:1", timeout=1)("up")
+
+
+# --- the Helm chart ships a copy of this script (ConfigMap for the Argo analysis Job) -----------------
+
+def test_helm_chart_copy_matches_the_tool():
+    """If this fails: cp tools/canary-check/canary_check.py k8s/helm/iris-api/files/canary_check.py"""
+    import pathlib
+
+    tool = pathlib.Path(cc.__file__).resolve()
+    chart_copy = tool.parents[2] / "k8s" / "helm" / "iris-api" / "files" / "canary_check.py"
+    assert chart_copy.read_bytes() == tool.read_bytes()

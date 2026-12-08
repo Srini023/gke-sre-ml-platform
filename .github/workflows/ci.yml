@@ -58,6 +58,18 @@ jobs:
           alerts=$(grep -c -- "- alert:" rendered.yaml)
           echo "recording rules=$records alerts=$alerts"
           test "$records" -eq 8 && test "$alerts" -eq 4
+      - name: Render with Argo Rollouts enabled and check the canary pieces
+        run: |
+          helm template iris k8s/helm/iris-api --api-versions monitoring.coreos.com/v1 \
+            --set rollout.enabled=true > rendered-rollout.yaml
+          grep -q "kind: Rollout" rendered-rollout.yaml
+          grep -q "kind: AnalysisTemplate" rendered-rollout.yaml
+          # not "! grep": set -e ignores negated commands, so that line could never fail the job
+          if grep -q "kind: Deployment" rendered-rollout.yaml; then echo "Deployment must not render with rollout.enabled"; exit 1; fi
+          grep -q -- "- rollouts-pod-template-hash" rendered-rollout.yaml
+          grep -q -- "--canary-hash={{args.canary-hash}}" rendered-rollout.yaml
+          grep -q "def judge" rendered-rollout.yaml
+          python3 -c "import yaml; docs=[d for d in yaml.safe_load_all(open('rendered-rollout.yaml')) if d]; print(len(docs), 'documents:', sorted(d['kind'] for d in docs))"
 
   terraform:
     name: Terraform - fmt + validate
