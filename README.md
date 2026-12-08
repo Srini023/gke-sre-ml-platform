@@ -146,6 +146,7 @@ python3 ../../tools/gke-guard/gke_guard.py
 | 21 | vLLM on an NVIDIA L4: CPU vs GPU benchmark, in-cluster vs port-forward measurement, GPU taint | [notes](docs/day21-notes.md) |
 | 22 | `graceful-shutdown` and `cert-check`; shutdown hook tested on real GCE stops, per-step timeout added after a real test | [notes](docs/day22-notes.md) |
 | 23 | `canary-check`: canary vs stable error rate and p99 for Argo Rollouts analysis; first timed Python drill | [notes](docs/day23-notes.md) |
+| 24 | iris chart: optional Argo Rollouts canary (25% -> 50% -> 100%) judged by `canary-check`; CI renders both modes | [notes](docs/day24-notes.md) |
 
 ## Next
 
