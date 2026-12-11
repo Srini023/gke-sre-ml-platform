@@ -100,3 +100,41 @@ jobs:
             aquasec/trivy:latest image \
             --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
             iris-api:ci
+  publish:
+    name: Publish - push to GHCR + cosign keyless sign
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [python, helm, terraform, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write       # push to ghcr.io with GITHUB_TOKEN
+      id-token: write       # OIDC token for keyless signing
+    env:
+      IMAGE: ghcr.io/srini023/iris-api    # must be lowercase
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+      - uses: sigstore/cosign-installer@v3
+      - name: Sign the digest (keyless)
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      - name: Verify signature and signer identity
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity "https://github.com/Srini023/gke-sre-ml-platform/.github/workflows/ci.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            | python3 -m json.tool | head -20
