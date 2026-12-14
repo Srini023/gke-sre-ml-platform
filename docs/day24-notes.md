@@ -64,19 +64,30 @@ helm template iris k8s/helm/iris-api --api-versions monitoring.coreos.com/v1 --s
 (cd tools/canary-check && python -m pytest -q)                                                    # 20 passed
 ```
 
-## 5. Runbook for Day 26 (Saturday, live on GKE)
+## 5. Runbook for Day 26 (live on GKE)
+
+Tested live on 14 Dec 2026 (see [Day 26](day26-notes.md)); three fixes from that run are marked FIX.
 
 ```bash
 # cluster + kube-prometheus-stack as on Day 13, then the Argo Rollouts controller and kubectl plugin
 kubectl create namespace argo-rollouts
-kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/latest/download/install.yaml
-# kubectl-argo-rollouts plugin: download from the same release page, chmod +x, put on PATH
+# FIX: --server-side. Client-side apply stores the whole object in an annotation (256 KiB limit) and the
+# Rollout/Analysis CRDs are larger, so they are rejected with "metadata.annotations: Too long".
+kubectl apply --server-side -n argo-rollouts \
+  -f https://github.com/argoproj/argo-rollouts/releases/latest/download/install.yaml
+kubectl get crd | grep argoproj.io          # expect 5 CRDs
+# kubectl-argo-rollouts plugin: download from the same release page, install to /usr/local/bin
 
 # 1. first install as a Rollout (the first revision goes straight to 100%, no analysis)
 helm upgrade --install iris k8s/helm/iris-api -n iris --create-namespace \
-  --set rollout.enabled=true --set replicaCount=4 --wait
+  --set rollout.enabled=true --set replicaCount=4
+# FIX: helm --wait does not understand Rollouts; wait with the plugin instead
+kubectl argo rollouts status iris -n iris --timeout 3m
 # in a second terminal (-i is needed so k6 reads the script from stdin, as on Day 13)
-kubectl -n iris run k6 --rm -i --restart=Never --image=grafana/k6:latest -- run --vus 10 --duration 30m - < loadtest/iris.js
+# FIX: --no-connection-reuse. Services balance per connection; with keep-alive, k6's connections stay on the
+# old pods and a new canary pod gets no traffic, so the analysis is INCONCLUSIVE (0 canary requests).
+kubectl -n iris run k6 --rm -i --restart=Never --image=grafana/k6:latest -- \
+  run --no-connection-reuse --vus 10 --duration 30m - < loadtest/iris.js
 
 # 2. good release: change something harmless -> expect 25% -> 50% -> 100% with two passing analyses
 helm upgrade iris k8s/helm/iris-api -n iris --reuse-values --set env.FAULT_LATENCY_MS=1
